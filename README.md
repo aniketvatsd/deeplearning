@@ -27,4 +27,11 @@ python experiments/experiment_4_iris.py
 python experiments/experiment_5_breast_cancer.py
 ```
 
-Generated trained models and plots in `outputs/`.
+To create the PDF report with aims, sample records, source code, plots, and results:
+
+```powershell
+python experiments/generate_report.py
+```
+
+Generated datasets are stored in `datasets/`, trained models, plots, result tables, and the PDF
+report in `outputs/`.

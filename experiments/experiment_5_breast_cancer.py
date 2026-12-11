@@ -1,5 +1,6 @@
 from pathlib import Path
 import joblib
+import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -15,8 +16,13 @@ OUT = ROOT / "outputs"
 OUT.mkdir(parents=True, exist_ok=True)
 
 data = load_breast_cancer()
-X_train, X_test, y_train, y_test = train_test_split(
-    data.data, data.target, test_size=0.2, random_state=42, stratify=data.target
+X_train, X_test, y_train, y_test, _, test_indices = train_test_split(
+    data.data,
+    data.target,
+    np.arange(len(data.target)),
+    test_size=0.2,
+    random_state=42,
+    stratify=data.target,
 )
 scaler = StandardScaler()
 X_train = scaler.fit_transform(X_train)
@@ -28,6 +34,8 @@ configs = [
     ("medium_tanh", (32, 16), "tanh"),
 ]
 rows = []
+best_model = None
+best_accuracy = -1.0
 for name, hidden, activation in configs:
     model = MLPClassifier(
         hidden_layer_sizes=hidden,
@@ -37,11 +45,31 @@ for name, hidden, activation in configs:
         random_state=42,
     )
     model.fit(X_train, y_train)
-    rows.append({"configuration": name, "accuracy": accuracy_score(y_test, model.predict(X_test))})
+    accuracy = accuracy_score(y_test, model.predict(X_test))
+    rows.append({"configuration": name, "accuracy": accuracy})
+    if accuracy > best_accuracy:
+        best_model = model
+        best_accuracy = accuracy
 
 results = pd.DataFrame(rows)
 results.to_csv(OUT / "breast_cancer_results.csv", index=False)
-joblib.dump({"scaler": scaler, "configurations": rows}, OUT / "breast_cancer_ann.joblib")
+sample_rows = []
+for target, label in ((1, "benign"), (0, "malignant")):
+    test_position = next(index for index, value in enumerate(y_test) if value == target)
+    predicted = int(best_model.predict(X_test[test_position : test_position + 1])[0])
+    sample_rows.append({
+        "sample_index": int(test_indices[test_position]),
+        "actual_label": label,
+        "predicted_label": "benign" if predicted == 1 else "malignant",
+        "correct": predicted == target,
+    })
+pd.DataFrame(sample_rows).to_csv(
+    OUT / "breast_cancer_sample_classifications.csv", index=False
+)
+joblib.dump(
+    {"model": best_model, "scaler": scaler, "configurations": rows},
+    OUT / "breast_cancer_ann.joblib",
+)
 fig, ax = plt.subplots(figsize=(7, 4))
 sns.barplot(data=results, x="configuration", y="accuracy", hue="configuration", legend=False, ax=ax)
 ax.set_ylim(0, 1)
