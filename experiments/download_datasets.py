@@ -24,17 +24,18 @@ iris.frame.to_csv(DATASETS / "iris.csv", index=False)
 cancer = load_breast_cancer(as_frame=True)
 cancer.frame.to_csv(DATASETS / "breast_cancer.csv", index=False)
 
-try:
+mnist_path = DATASETS / "mnist.npz"
+if not mnist_path.exists():
     from keras.datasets import mnist
     (x_train, y_train), (x_test, y_test) = mnist.load_data()
     import numpy as np
     np.savez_compressed(
-        DATASETS / "mnist.npz",
+        mnist_path,
         x_train=x_train,
         y_train=y_train,
         x_test=x_test,
         y_test=y_test,
     )
     print("Prepared mnist.npz")
-except Exception as error:
-    print(f"MNIST preparation skipped: {error.__class__.__name__}")
+else:
+    print("Using existing datasets/mnist.npz")

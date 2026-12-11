@@ -1,0 +1,2 @@
+experiment,test_samples,accuracy,input_units,hidden_layers,hidden_activation,output_units,output_activation,loss,optimizer,training
+MNIST handwritten digit recognition,1400,0.9257142857142857,784,64,ReLU,10,Softmax (multiclass),Categorical cross-entropy (scikit-learn log loss),Adam,Backpropagation

@@ -1,0 +1,2 @@
+experiment,test_samples,accuracy,precision_spam,recall_spam,hidden_activation,output_activation,optimizer,training
+SMS spam classification,1115,0.9775784753363229,1.0,0.8322147651006712,ReLU,Sigmoid (binary logistic),Adam,Backpropagation

@@ -11,6 +11,7 @@ scripts = [
     "experiment_5_breast_cancer.py",
     "experiment_3_housing.py",
     "experiment_1_mnist.py",
+    "generate_report.py",
 ]
 
 for script in scripts:

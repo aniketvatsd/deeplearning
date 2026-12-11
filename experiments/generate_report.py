@@ -1,4 +1,5 @@
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import numpy as np
 import pandas as pd
@@ -22,13 +23,17 @@ from reportlab.platypus import (
     TableStyle,
 )
 from sklearn.datasets import load_breast_cancer, load_iris
+from output_paths import OUTPUTS, ROOT, experiment_output_dirs
 
 
-ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "datasets"
 EXPERIMENTS = ROOT / "experiments"
-OUTPUTS = ROOT / "outputs"
-REPORT = OUTPUTS / "five_ann_experiments_report.pdf"
+REPORT = OUTPUTS / "reports" / "five_ann_experiments_report.pdf"
+
+EXPERIMENT_OUTPUTS = {
+    name: experiment_output_dirs(name)
+    for name in ("mnist", "sms_spam", "housing", "iris", "breast_cancer")
+}
 
 
 def make_styles():
@@ -105,7 +110,29 @@ def make_styles():
 
 
 def table(data, widths, font_size=8):
-    result = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
+    cell_style = ParagraphStyle(
+        "TableCell",
+        fontName="Helvetica",
+        fontSize=font_size,
+        leading=font_size + 2,
+    )
+    header_style = ParagraphStyle(
+        "TableHeader",
+        parent=cell_style,
+        fontName="Helvetica-Bold",
+        textColor=colors.white,
+    )
+    wrapped = [
+        [
+            Paragraph(
+                escape(str(value)),
+                header_style if row_index == 0 else cell_style,
+            )
+            for value in row
+        ]
+        for row_index, row in enumerate(data)
+    ]
+    result = Table(wrapped, colWidths=widths, repeatRows=1, hAlign="LEFT")
     result.setStyle(
         TableStyle(
             [
@@ -301,11 +328,14 @@ def load_experiment_data():
     housing = pd.read_csv(DATA / "housing.csv")
     iris = load_iris(as_frame=True)
     cancer = load_breast_cancer(as_frame=True)
-    cancer_predictions = pd.read_csv(OUTPUTS / "breast_cancer_sample_classifications.csv")
+    cancer_predictions = pd.read_csv(
+        EXPERIMENT_OUTPUTS["breast_cancer"]["tables"]
+        / "breast_cancer_sample_classifications.csv"
+    )
     return mnist_images, mnist_labels, digits, housing, iris, cancer, cancer_predictions
 
 
-def add_experiment(story, number, title, aim, dataset_summary, sample_rows,
+def add_experiment(story, number, output_name, title, aim, dataset_summary, sample_rows,
                    sample_image_path, sample_image_caption, result_rows,
                    interpretation, image_path, image_caption, script_name,
                    data_source, styles):
@@ -337,7 +367,12 @@ def add_experiment(story, number, title, aim, dataset_summary, sample_rows,
     story.append(paragraph(interpretation, styles["body"]))
     story.append(paragraph(f"Dataset source: {data_source}", styles["small"]))
     story.append(paragraph("Output", styles["subheading"]))
-    add_image(story, OUTPUTS / image_path, image_caption, styles)
+    plot_dir = EXPERIMENT_OUTPUTS[output_name]["plots"]
+    if isinstance(image_path, list):
+        for path, caption in zip(image_path, image_caption):
+            add_image(story, plot_dir / path, caption, styles)
+    else:
+        add_image(story, plot_dir / image_path, image_caption, styles)
     add_code_listing(story, script_name, title, styles)
     story.append(PageBreak())
 
@@ -355,9 +390,24 @@ def draw_page(canvas, doc):
 
 
 def main():
-    OUTPUTS.mkdir(parents=True, exist_ok=True)
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
     styles = make_styles()
     mnist_images, mnist_labels, sms, housing, iris, cancer, cancer_predictions = load_experiment_data()
+    mnist_metrics = pd.read_csv(
+        EXPERIMENT_OUTPUTS["mnist"]["tables"] / "mnist_results.csv"
+    ).iloc[0]
+    sms_metrics = pd.read_csv(
+        EXPERIMENT_OUTPUTS["sms_spam"]["tables"] / "sms_spam_results.csv"
+    ).iloc[0]
+    housing_metrics = pd.read_csv(
+        EXPERIMENT_OUTPUTS["housing"]["tables"] / "housing_results.csv"
+    ).iloc[0]
+    iris_metrics = pd.read_csv(
+        EXPERIMENT_OUTPUTS["iris"]["tables"] / "iris_results.csv"
+    ).iloc[0]
+    cancer_metrics = pd.read_csv(
+        EXPERIMENT_OUTPUTS["breast_cancer"]["tables"] / "breast_cancer_results.csv"
+    )
     render_sample_images(
         mnist_images, mnist_labels, sms, housing, iris, cancer, cancer_predictions
     )
@@ -395,11 +445,34 @@ def main():
         table(
             [
                 ["Experiment", "Evaluation", "Result"],
-                ["MNIST digit recognition", "Accuracy (1,400 test samples)", "92.57%"],
-                ["SMS spam classification", "Accuracy (1,115 test samples)", "97.85%"],
-                ["California housing", "MAE / R2 (4,087 test samples)", "0.3836 / 0.7727"],
-                ["Iris flower classification", "Accuracy (38 test samples)", "92.11%"],
-                ["Breast cancer architecture study", "Accuracy (114 test samples)", "91.23%-94.74%"],
+                [
+                    "MNIST digit recognition",
+                    f"Accuracy ({int(mnist_metrics['test_samples']):,} test samples)",
+                    f"{mnist_metrics['accuracy']:.2%}",
+                ],
+                [
+                    "SMS spam classification",
+                    "Precision / recall / accuracy",
+                    f"{sms_metrics['precision_spam']:.2%} / "
+                    f"{sms_metrics['recall_spam']:.2%} / {sms_metrics['accuracy']:.2%}",
+                ],
+                [
+                    "California housing",
+                    "MAE / RMSE",
+                    f"${housing_metrics['mean_absolute_error_usd']:,.0f} / "
+                    f"${housing_metrics['root_mean_squared_error_usd']:,.0f}",
+                ],
+                [
+                    "Iris flower classification",
+                    f"Accuracy ({int(iris_metrics['test_samples']):,} test samples)",
+                    f"{iris_metrics['accuracy']:.2%}",
+                ],
+                [
+                    "Breast cancer architecture study",
+                    "Test accuracy range",
+                    f"{cancer_metrics['test_accuracy'].min():.2%}-"
+                    f"{cancer_metrics['test_accuracy'].max():.2%}",
+                ],
             ],
             [2.35 * inch, 2.45 * inch, 1.8 * inch],
         ),
@@ -419,7 +492,7 @@ def main():
 
     mnist_crop = mnist_images[0, 10:15, 10:15].tolist()
     add_experiment(
-        story, 1, "Handwritten Digit Recognition (MNIST)",
+        story, 1, "mnist", "Handwritten Digit Recognition (MNIST)",
         "Train an ANN to classify grayscale handwritten digit images into labels 0 through 9.",
         "MNIST provides 28 x 28 grayscale images. This experiment takes the first 7,000 images "
         "from the training portion of the downloaded dataset and makes an 80/20 stratified split "
@@ -434,9 +507,10 @@ def main():
         "Actual MNIST digit image from sample record 0.",
         [
             ["Measure", "Result"],
-            ["Network", "MLPClassifier; one hidden layer with 64 units; max_iter=20"],
-            ["Test accuracy", "0.9257 (92.57%)"],
-            ["Test examples", "1,400"],
+            ["Architecture", "784 input -> 64 ReLU units -> 10-way softmax output"],
+            ["Training", "Adam optimizer with backpropagation; 20 maximum epochs"],
+            ["Test accuracy", f"{mnist_metrics['accuracy']:.2%}"],
+            ["Predicted digit output", "outputs/mnist/tables/mnist_predictions.csv"],
         ],
         "The model correctly classified about 93 of every 100 held-out digit images in this "
         "subset. The confusion matrix shows which digit pairs were most often confused.",
@@ -450,7 +524,7 @@ def main():
     ham = sms[sms["label"] == "ham"].iloc[0]
     spam = sms[sms["label"] == "spam"].iloc[0]
     add_experiment(
-        story, 2, "Email / SMS Spam Classification",
+        story, 2, "sms_spam", "Email / SMS Spam Classification",
         "Classify a text message as ham (legitimate) or spam using text features and an ANN.",
         f"The SMS Spam Collection contains {len(sms):,} labelled messages "
         f"({int((sms.label == 'ham').sum()):,} ham and {int((sms.label == 'spam').sum()):,} spam). "
@@ -465,9 +539,12 @@ def main():
         "Actual ham and spam text records rendered as message cards; the source dataset is text.",
         [
             ["Measure", "Result"],
-            ["Network", "TF-IDF (3,000 terms) + MLPClassifier; 32 hidden units"],
-            ["Test accuracy", "0.9785 (97.85%)"],
-            ["Test examples", "1,115"],
+            ["Network", "TF-IDF (3,000 terms) + 32 ReLU units; sigmoid binary output"],
+            ["Optimizer / training", "Adam / backpropagation"],
+            ["Spam precision", f"{sms_metrics['precision_spam']:.2%}"],
+            ["Spam recall", f"{sms_metrics['recall_spam']:.2%}"],
+            ["Accuracy", f"{sms_metrics['accuracy']:.2%}"],
+            ["Per-message predictions", "outputs/sms_spam/tables/sms_spam_predictions.csv"],
         ],
         "The classifier achieved high accuracy on the held-out messages. The confusion matrix "
         "is included to show the distribution of correct and incorrect ham/spam predictions.",
@@ -489,7 +566,7 @@ def main():
         ["Target median house value", f"${hrow.median_house_value:,.0f}"],
     ]
     add_experiment(
-        story, 3, "House Price Prediction (California Housing)",
+        story, 3, "housing", "House Price Prediction (California Housing)",
         "Predict median California district house values from numeric census and housing features.",
         f"The California Housing dataset has {len(housing):,} records, 8 numeric input features, "
         "and a median-house-value target. Rows with missing values are removed. Values are "
@@ -499,10 +576,17 @@ def main():
         "Actual California Housing row rendered as a table; the source dataset is tabular.",
         [
             ["Measure", "Result"],
-            ["Network", "MLPRegressor; hidden layers (64, 32); standardized inputs"],
-            ["Test MAE", "0.3836 in units of $100,000 (about $38,358)"],
-            ["Test R2", "0.7727"],
-            ["Test examples", "4,087"],
+            ["Network", "64, 32 ReLU hidden units; linear output"],
+            ["Loss / optimizer", "Mean squared error / Adam"],
+            [
+                "Test MAE",
+                f"${housing_metrics['mean_absolute_error_usd']:,.0f}",
+            ],
+            [
+                "Test RMSE",
+                f"${housing_metrics['root_mean_squared_error_usd']:,.0f}",
+            ],
+            ["Actual and predicted prices", "outputs/housing/tables/housing_predictions.csv"],
         ],
         "The model explains about 77% of the variance on the held-out test data. The scatter "
         "plot compares predicted values with actual values; points closer to the red diagonal "
@@ -517,7 +601,7 @@ def main():
     iris_row = iris.frame.iloc[0]
     species = iris.target_names[int(iris_row["target"])]
     add_experiment(
-        story, 4, "Multiclass Flower Classification (Iris)",
+        story, 4, "iris", "Multiclass Flower Classification (Iris)",
         "Classify an Iris flower as setosa, versicolor, or virginica from four measured features.",
         "The Iris dataset contains 150 flowers, four numeric measurements (sepal and petal "
         "length and width), and three species. Features are standardized using the training "
@@ -534,9 +618,11 @@ def main():
         "Actual Iris measurements and species rendered as a table; the source dataset has no photos.",
         [
             ["Measure", "Result"],
-            ["Network", "MLPClassifier; hidden layers (16, 8)"],
-            ["Test accuracy", "0.9211 (92.11%)"],
-            ["Test examples", "38"],
+            ["Network", "16, 8 ReLU hidden units; 3-way softmax output"],
+            ["Encoding / loss", "One-hot encoding / categorical cross-entropy (log loss)"],
+            ["Optimizer", "Adam"],
+            ["Accuracy", f"{iris_metrics['accuracy']:.2%}"],
+            ["Species predictions", "outputs/iris/tables/iris_predictions.csv"],
         ],
         "The ANN classified 35 of the 38 test flowers correctly (92.11%). The confusion matrix "
         "shows per-species predictions.",
@@ -559,8 +645,36 @@ def main():
             f"area {record['mean area']:.1f}",
             f"{sample.predicted_label.title()} ({verdict})",
         ])
+    cancer_result_rows = [
+        ["Configuration", "Parameters, test result, and fit diagnosis"],
+        ["Shared setup", "Sigmoid output; binary cross-entropy loss; Adam optimizer"],
+    ]
+    for row in cancer_metrics.itertuples(index=False):
+        cancer_result_rows.append(
+            [
+                f"{row.configuration} ({row.hidden_layers})",
+                f"Test {row.test_accuracy:.1%}; val {row.best_validation_accuracy:.1%}; "
+                f"LR {row.learning_rate:g}; batch {row.batch_size}; epochs {row.epochs}; "
+                f"dropout {row.dropout_rate:g}; {row.fit_diagnosis}",
+            ]
+        )
+    underfit_configs = cancer_metrics.loc[
+        cancer_metrics["fit_diagnosis"] == "Underfitting", "configuration"
+    ].tolist()
+    overfit_configs = cancer_metrics.loc[
+        cancer_metrics["fit_diagnosis"] == "Possible overfitting", "configuration"
+    ].tolist()
+    fit_summary = (
+        f"Underfitting identified in: {', '.join(underfit_configs)}. "
+        + (
+            f"Possible overfitting identified in: {', '.join(overfit_configs)}."
+            if overfit_configs
+            else "No configuration met the overfitting warning rule on this split."
+        )
+    )
     add_experiment(
-        story, 5, "ANN Architecture and Hyperparameter Effects (Breast Cancer)",
+        story, 5, "breast_cancer",
+        "ANN Architecture and Hyperparameter Effects (Breast Cancer)",
         "Compare how hidden-layer size and activation function affect breast tumor classification accuracy.",
         "The Wisconsin Diagnostic Breast Cancer dataset has 569 records, 30 numeric measurements "
         "of cell nuclei, and two labels: benign (target 1) and malignant (target 0). "
@@ -571,17 +685,24 @@ def main():
         cancer_sample_rows,
         "breast_cancer_sample.png",
         "Two actual held-out records, with actual labels and the ANN's predicted classifications.",
+        cancer_result_rows,
+        fit_summary + " Training and validation loss/accuracy curves are compared for all "
+        f"{len(cancer_metrics)} configurations. "
+        "The result table reports each model's fit diagnosis using its training-validation gap "
+        "and curve trend. The test set is used only for final evaluation. This is not a medical "
+        "diagnosis system.",
         [
-            ["Configuration", "Test accuracy"],
-            ["small_relu: (16,), ReLU", "91.23%"],
-            ["medium_relu: (32, 16), ReLU", "92.11%"],
-            ["medium_tanh: (32, 16), tanh", "94.74%"],
+            "breast_cancer_comparison.png",
+            "breast_cancer_learning_curves.png",
+            "breast_cancer_accuracy_curves.png",
+            "breast_cancer_confusion_matrix.png",
         ],
-        "Among these three configurations, the two-hidden-layer network with tanh activation "
-        "performed best. This is a comparison on one fixed split, not evidence that the selected "
-        "architecture is universally optimal. Medical predictions must not be used as diagnosis.",
-        "breast_cancer_comparison.png",
-        "Figure 5. Test accuracy by breast cancer ANN configuration.",
+        [
+            "Figure 5. Test accuracy for the ANN configurations.",
+            "Figure 6. Training and validation binary cross-entropy loss curves.",
+            "Figure 7. Training and validation accuracy curves.",
+            "Figure 8. Confusion matrix for the best validation-selected model.",
+        ],
         "experiment_5_breast_cancer.py",
         "Scikit-learn Wisconsin Diagnostic Breast Cancer dataset "
         "(scikit-learn.org/stable/datasets.html; originally the UCI WDBC dataset).",
@@ -602,7 +723,7 @@ def main():
             ),
             paragraph(
                 "All code listings are copied from the matching experiment scripts in the project. "
-                "Result tables and plots are the generated files in outputs/.",
+                "Result tables and plots are organized by experiment under outputs/.",
                 styles["body"],
             ),
         ]

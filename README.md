@@ -19,19 +19,17 @@ py -m pip install -r requirements.txt
 ## Run
 
 ```powershell
-python experiments/download_datasets.py
-python experiments/experiment_1_mnist.py
-python experiments/experiment_2_sms_spam.py
-python experiments/experiment_3_housing.py
-python experiments/experiment_4_iris.py
-python experiments/experiment_5_breast_cancer.py
+python experiments/run_all.py
 ```
 
-To create the PDF report with aims, sample records, source code, plots, and results:
+The runner downloads/prepares required datasets, executes all five experiments, and generates
+the PDF report with aims, sample records, source code, plots, metrics, and predictions.
+To regenerate only the report after running the experiments:
 
 ```powershell
 python experiments/generate_report.py
 ```
 
-Generated datasets are stored in `datasets/`, trained models, plots, result tables, and the PDF
-report in `outputs/`.
+Generated datasets are stored in `datasets/`. Outputs are grouped by experiment, with each
+experiment containing `models/`, `plots/`, and `tables/` folders. Dataset sample images remain
+in `outputs/dataset_samples/`, and the PDF report is saved in `outputs/reports/`.
