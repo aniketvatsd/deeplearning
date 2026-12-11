@@ -1,0 +1,2 @@
+experiment,test_samples,mean_absolute_error,r2_score
+California housing price prediction,4087,0.3835754915058454,0.7726512059557471
